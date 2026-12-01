@@ -1,19 +1,21 @@
-# October account lifecycle integration
+# Shared account lifecycle integration
 
 The standalone daemon verifies external accounts without owning the identity
-provider's schema. October's deployment uses the same Supabase Auth accounts as
-its other products. Install [001_account_lifecycle.sql](001_account_lifecycle.sql)
+provider's schema. A host can share its existing account database with the daemon. Install [001_account_lifecycle.sql](001_account_lifecycle.sql)
 as the project's database administrator before opening self-service hosting.
 It is a separate, privileged integration, not an embedded Bus migration.
 
 Prerequisites: standalone migrations 001–014, the `october_bus_migrator` and
-`october_bus_runtime` roles, and October's existing `account_storage_objects(uuid)`
-contract from the account deletion migration. The script checks that exact
+`october_bus_runtime` roles, and the host's storage enumeration helper
+`public.account_owned_storage_objects(uuid)`. Its account-deletion entry point
+`public.account_storage_objects(uuid)` must delegate with
+`select * from public.account_owned_storage_objects(p_user)`. The script checks that exact
 contract before replacing it and refuses to overwrite an unfamiliar version.
+Restrict execution of both storage functions to the account-deletion service role.
 Apply it once; record its checksum with the deployment. Reapply runtime grants
 afterward. It does not grant the daemon access to Auth or another product's data.
 
-The existing account-delete Edge Function calls `account_storage_objects` before
+The existing account-deletion service calls `account_storage_objects` before
 any billing cancellation, device revocation or file removal. That call now:
 
 1. Refuses deletion while the account belongs to any Intercom workspace. Users
