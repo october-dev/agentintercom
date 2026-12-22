@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "person-call",
+  "adapterVersion": "0.1.0",
+  "harnessFamily": "Person messaging CLI",
+  "status": "experimental",
+  "protocolVersions": ["0.1"],
+  "transport": "http",
+  "delivery": "pull",
+  "lifecycleEvidence": "host",
+  "capabilities": ["discovery", "messaging", "requests"],
+  "testedVersions": [],
+  "platforms": ["linux"],
+  "maintainer": "Agent Intercom maintainers",
+  "repository": "https://github.com/october-dev/agentintercom",
+  "limitations": ["Requires a host-provided personal session and a compatible call/message RPC service. No agent execution or protocol conformance claim."]
+}

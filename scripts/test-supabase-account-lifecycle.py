@@ -76,28 +76,29 @@ try:
             query(f'CREATE ROLE {role} NOLOGIN', env['PGDATABASE'])
             created_roles.append(role)
     query(f'CREATE DATABASE {database}', env['PGDATABASE'])
-    # Keep the original shared storage query as a contract fixture, independent
-    # of the new guard logic. These stand-ins contain no application/user data.
+    # Install the host enumerator and its service-only wrapper independently
+    # of the deletion guard. The test owns every object in these schemas.
     query('''
 CREATE SCHEMA auth; CREATE SCHEMA storage;
 CREATE SCHEMA october_bus AUTHORIZATION october_bus_migrator;
 CREATE TABLE auth.users(id uuid PRIMARY KEY);
 CREATE TABLE storage.objects(bucket_id text,name text);
-CREATE TABLE public.desktop_canvases(id uuid,owner_id uuid);
-CREATE TABLE public.log_reports(user_id uuid,storage_path text);
 CREATE TABLE october_bus.hosted_members(scope_id text,user_id text);
 ALTER TABLE october_bus.hosted_members OWNER TO october_bus_migrator;
 CREATE TABLE october_bus.schema_migrations(version text);
 ALTER TABLE october_bus.schema_migrations OWNER TO october_bus_migrator;
+CREATE FUNCTION public.account_owned_storage_objects(p_user uuid)
+RETURNS TABLE(bucket text,name text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
+  select o.bucket_id, o.name from storage.objects o where o.name like p_user::text || '/%'
+$$;
 CREATE FUNCTION public.account_storage_objects(p_user uuid)
 RETURNS TABLE(bucket text,name text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
-  select o.bucket_id, o.name from storage.objects o
-  where (o.bucket_id = 'october-code' and o.name like p_user::text || '/%')
-    or (o.bucket_id = 'code-sync'
-      and split_part(o.name, '/', 1) in (select id::text from public.desktop_canvases where owner_id = p_user))
-    or (o.bucket_id = 'log-reports'
-      and o.name in (select storage_path from public.log_reports where user_id = p_user))
+  select * from public.account_owned_storage_objects(p_user)
 $$;
+REVOKE ALL ON FUNCTION public.account_owned_storage_objects(uuid), public.account_storage_objects(uuid)
+FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.account_owned_storage_objects(uuid), public.account_storage_objects(uuid)
+TO service_role;
 ''')
     query(f"INSERT INTO auth.users VALUES('{u1}'),('{u2}'),('{u3}');")
     migration = (ROOT / 'deploy/hosted/supabase/001_account_lifecycle.sql').read_text()
@@ -108,18 +109,17 @@ $$;
     query('SET ROLE october_bus_runtime; SELECT * FROM auth.users;', failure='42501')
     query('SET ROLE october_bus_runtime; DELETE FROM october_bus_identity.account_deletions;', failure='42501')
     query(f"SET ROLE anon; SELECT public.bus_prepare_account_deletion('{u1}');", failure='42501')
+    for role in ('anon', 'authenticated', 'october_bus_runtime'):
+        query(f"SET ROLE {role}; SELECT * FROM public.account_owned_storage_objects('{u1}');", failure='42501')
     query(member(u1))
     query(member(str(uuid.uuid4())), failure='23503')
     query(f"SET ROLE service_role; SELECT * FROM public.account_storage_objects('{u1}');", failure='OCTOBER_BUS_WORKSPACES_REMAIN')
     query(f"DELETE FROM auth.users WHERE id='{u1}';", failure='OCTOBER_BUS_WORKSPACES_REMAIN')
     assert query('SELECT count(*) FROM october_bus_identity.account_deletions') == '0'
     query('DELETE FROM october_bus.hosted_members;')
-    canvas = str(uuid.uuid4())
-    query(f"""INSERT INTO public.desktop_canvases VALUES('{canvas}','{u1}');
-INSERT INTO public.log_reports VALUES('{u1}','diagnostic');
-INSERT INTO storage.objects VALUES('october-code','{u1}/file'),('code-sync','{canvas}/file'),('log-reports','diagnostic'),('october-code','other/file');""")
+    query(f"INSERT INTO storage.objects VALUES('images','{u1}/photo'),('files','{u1}/note'),('files','other/note');")
     result = query(f"SET ROLE service_role; SELECT * FROM public.account_storage_objects('{u1}');")
-    assert len(result.splitlines()) == 3, 'preflight changed the storage object contract'
+    assert set(result.splitlines()) == {f'images|{u1}/photo', f'files|{u1}/note'}, 'preflight changed storage ownership'
     query(member(u1), failure='40001')
     query(f"DELETE FROM auth.users WHERE id='{u1}';")
     assert query('SELECT count(*) FROM october_bus_identity.account_deletions') == '0'

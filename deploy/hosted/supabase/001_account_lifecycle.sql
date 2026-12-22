@@ -1,5 +1,5 @@
--- Optional October/Supabase identity integration. Apply as postgres AFTER the
--- standalone Bus migrations and October's account deletion migration (0020).
+-- Optional host identity integration. Apply after the standalone Bus migrations
+-- and the host's account-owned storage enumeration contract.
 -- This is intentionally outside the embedded, provider-independent schema.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -14,12 +14,7 @@ BEGIN
  SELECT p.prosrc,l.lanname INTO source,lang FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang
  WHERE p.oid=to_regprocedure('public.account_storage_objects(uuid)');
  IF source IS NULL OR lang<>'sql' OR regexp_replace(source,'\s+','','g')<>
- regexp_replace($baseline$select o.bucket_id, o.name from storage.objects o
-  where (o.bucket_id = 'october-code' and o.name like p_user::text || '/%')
-    or (o.bucket_id = 'code-sync'
-      and split_part(o.name, '/', 1) in (select id::text from public.desktop_canvases where owner_id = p_user))
-    or (o.bucket_id = 'log-reports'
-      and o.name in (select storage_path from public.log_reports where user_id = p_user))$baseline$,'\s+','','g') THEN
+ regexp_replace($baseline$select * from public.account_owned_storage_objects(p_user)$baseline$,'\s+','','g') THEN
   RAISE EXCEPTION 'Account storage contract changed or is missing; reconcile before applying Bus integration';
  END IF;
  IF EXISTS(SELECT 1 FROM october_bus.hosted_members m WHERE NOT EXISTS(
@@ -87,12 +82,7 @@ RETURNS TABLE(bucket text,name text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $body$
 BEGIN
  PERFORM public.bus_prepare_account_deletion(p_user);
- RETURN QUERY select o.bucket_id, o.name from storage.objects o
-  where (o.bucket_id = 'october-code' and o.name like p_user::text || '/%')
-    or (o.bucket_id = 'code-sync'
-      and split_part(o.name, '/', 1) in (select id::text from public.desktop_canvases where owner_id = p_user))
-    or (o.bucket_id = 'log-reports'
-      and o.name in (select storage_path from public.log_reports where user_id = p_user));
+ RETURN QUERY select * from public.account_owned_storage_objects(p_user);
 END $body$;
 REVOKE ALL ON FUNCTION public.account_storage_objects(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.account_storage_objects(uuid) TO service_role;
