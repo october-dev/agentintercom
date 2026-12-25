@@ -55,6 +55,8 @@ CREATE INDEX IF NOT EXISTS messages_remote_active ON messages(scope_id,from_kind
 CREATE INDEX IF NOT EXISTS tasks_active ON tasks(scope_id,status) WHERE status!='done';
 CREATE INDEX IF NOT EXISTS tasks_claims ON tasks(scope_id,status,claimed_by,claimed_execution_id);
 CREATE INDEX IF NOT EXISTS tasks_page ON tasks(scope_id,task_id);
+CREATE INDEX IF NOT EXISTS messages_replies ON messages(response_to) WHERE response_to IS NOT NULL;
+CREATE INDEX IF NOT EXISTS wake_attempts_message ON wake_attempts(message_id);
 `
 
 // Refuse oversized portable exports before loading their payloads into memory.
