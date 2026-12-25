@@ -108,6 +108,9 @@ func (transport agentTokenTransport) roundTrip(request *http.Request) (*http.Res
 	return transport.base.RoundTrip(clone)
 }
 
+// selfRegisteredHeartbeat is a variable only so tests need not wait for real heartbeats.
+var selfRegisteredHeartbeat = 5 * time.Second
+
 func runMCPStdio(ctx context.Context, args ...string) (runErr error) {
 	var nativeReady atomic.Bool
 	flags := flag.NewFlagSet("mcp stdio", flag.ContinueOnError)
@@ -231,7 +234,7 @@ func runMCPStdio(ctx context.Context, args ...string) (runErr error) {
 		// send work: ready means attached and reachable, not that a model turn
 		// is running. Delivery still never implies execution.
 		options := bus.AgentSessionOptions{
-			Address: owner.Address, ScopeToken: owner.Token, HTTP: owner.HTTP, HeartbeatInterval: 5 * time.Second,
+			Address: owner.Address, ScopeToken: owner.Token, HTTP: owner.HTTP, HeartbeatInterval: selfRegisteredHeartbeat,
 			Registration:     bus.RegisterAgentInput{ID: *id, DisplayName: *name, ConnectTo: peers, ConnectWorkspace: *newSession, LeaseMS: 30_000},
 			InitialLifecycle: bus.LifecycleReady, InitialReady: true,
 		}

@@ -32,6 +32,13 @@ func TestMCPStdioHelper(t *testing.T) {
 			os.Exit(2)
 		}
 	}
+	if raw := os.Getenv("OCTOBER_BUS_MCP_STDIO_TEST_HEARTBEAT"); raw != "" {
+		interval, err := time.ParseDuration(raw)
+		if err != nil {
+			os.Exit(2)
+		}
+		selfRegisteredHeartbeat = interval
+	}
 	if err := runMCPStdio(context.Background(), args...); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
