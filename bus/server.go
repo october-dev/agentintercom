@@ -41,6 +41,7 @@ type Server struct {
 	httpServer      *http.Server
 	listener        net.Listener
 	mcpHandler      http.Handler
+	mcpSchemas      *mcp.SchemaCache
 	router          http.Handler
 	address         string
 	closeOnce       sync.Once
@@ -55,7 +56,7 @@ type Server struct {
 	stopMaintenance    func()
 }
 
-type mcpTokenKey struct{}
+type mcpServerKey struct{}
 
 func NewServer(runtime *Runtime, options ServerOptions) *Server {
 	if options.Host == "" {
@@ -72,13 +73,13 @@ func NewServer(runtime *Runtime, options ServerOptions) *Server {
 		requests:           make(chan struct{}, maxConcurrentRequests),
 		controlRequests:    make(chan struct{}, 32),
 		credentialRequests: make(chan struct{}, 32),
+		mcpSchemas:         mcp.NewSchemaCache(),
 	}
 	server.mcpHandler = mcp.NewStreamableHTTPHandler(func(request *http.Request) *mcp.Server {
-		token, _ := request.Context().Value(mcpTokenKey{}).(string)
-		if token == "" {
-			return nil
-		}
-		return server.newMCPServer(token)
+		// The SDK asks for the server more than once per request, so this only looks up
+		// the one serveMCP built. Without one it returns nil and the SDK refuses the request.
+		mcpServer, _ := request.Context().Value(mcpServerKey{}).(*mcp.Server)
+		return mcpServer
 	}, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBodyBytes,
 		PropagateRequestCancellation: true,
@@ -250,8 +251,11 @@ func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 
 type emptyInput struct{}
 
+// newMCPServer builds the tool server for one request. Its handlers act as the
+// caller that owns token, so it must not be shared between requests or kept after
+// one. Only the schemas derived from the Go input types are shared.
 func (s *Server) newMCPServer(token string) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "agentintercom", Version: Version}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "agentintercom", Version: Version}, &mcp.ServerOptions{SchemaCache: s.mcpSchemas})
 	mcp.AddTool(server, busTool("list_peers", "Find a recipient before sending work. Reads linked agents, display names and capabilities without changing their state. Returns exact IDs for unambiguous addressing."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, any, error) {
 			peers, err := s.runtime.ListPeers(ctx, token)

@@ -303,7 +303,7 @@ func (s *Server) serveMCP(response http.ResponseWriter, request *http.Request) {
 		writeFailure(response, Errorf(CodePermissionDenied, "MCP Host is not allowed"))
 		return
 	}
-	request = request.WithContext(context.WithValue(request.Context(), mcpTokenKey{}, token))
+	request = request.WithContext(context.WithValue(request.Context(), mcpServerKey{}, s.newMCPServer(token)))
 	s.mcpHandler.ServeHTTP(response, request)
 }
 

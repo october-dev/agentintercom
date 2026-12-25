@@ -25,6 +25,8 @@ func busTool(name, description string) *mcp.Tool {
 	title = strings.ToUpper(title[:1]) + title[1:]
 	t := &mcp.Tool{Name: name, Title: title, Description: description, Annotations: a}
 	if name == "check_inbox" {
+		// Keep this a map. Server.mcpSchemas remembers every *jsonschema.Schema by
+		// pointer, so a new one per request would grow that cache forever.
 		t.InputSchema = map[string]any{
 			"type": "object", "additionalProperties": false,
 			"properties": map[string]any{
