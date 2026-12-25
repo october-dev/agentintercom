@@ -52,6 +52,8 @@ const operationalIndexesSQL = `
 CREATE INDEX IF NOT EXISTS messages_expiry ON messages(scope_id,expires_at) WHERE expires_at IS NOT NULL AND state NOT IN ('acknowledged','expired');
 CREATE INDEX IF NOT EXISTS messages_active ON messages(scope_id,state) WHERE state NOT IN ('acknowledged','expired');
 CREATE INDEX IF NOT EXISTS messages_remote_active ON messages(scope_id,from_kind,state) WHERE state NOT IN ('acknowledged','expired');
+-- messages_inbox cannot return two states in one time order, so SQLite walked the scope history instead.
+CREATE INDEX IF NOT EXISTS messages_inbox_pending ON messages(scope_id,to_kind,to_id,created_at,message_id) WHERE state IN ('queued','delivered');
 CREATE INDEX IF NOT EXISTS tasks_active ON tasks(scope_id,status) WHERE status!='done';
 CREATE INDEX IF NOT EXISTS tasks_claims ON tasks(scope_id,status,claimed_by,claimed_execution_id);
 CREATE INDEX IF NOT EXISTS tasks_page ON tasks(scope_id,task_id);
