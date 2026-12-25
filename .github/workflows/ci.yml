@@ -9,52 +9,97 @@ on:
 permissions:
   contents: read
 
+# A new push replaces the pull request's previous run. Every push to main runs to the end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  runtime:
+  # The Linux and Windows runtime checks, split so their parts run side by side. `runtime-gate` below
+  # reports them under the check names that branch protection requires.
+  runtime-parts:
+    name: ${{ matrix.os }} ${{ matrix.part }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - { os: ubuntu-latest, part: race-1, cache: race }
+          - { os: ubuntu-latest, part: race-2, cache: race }
+          - { os: ubuntu-latest, part: test, cache: test }
+          - { os: ubuntu-latest, part: distribution, cache: build }
+          - { os: windows-latest, part: test, cache: test }
+          - { os: windows-latest, part: distribution, cache: build }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: ./.github/actions/setup-go
         with:
-          go-version: 1.27.x
-          cache: true
+          cache-name: ${{ matrix.cache }}
+      # Between them the two race parts cover every package: part 2 is the list minus part 1.
+      - if: matrix.part == 'race-1'
+        run: go test -race -count=1 ./cmd/agentintercom ./bus
+      - if: matrix.part == 'race-2'
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages="$(go list ./... | grep -v -E '/(cmd/agentintercom|bus)$')"
+          go test -race -count=1 ${packages}
+      - if: matrix.part == 'test'
+        run: go test ./...
+      - if: matrix.part == 'test'
+        run: go vet ./...
+      - if: matrix.part == 'test'
+        run: go build ./cmd/agentintercom
+      - if: matrix.part == 'test'
+        run: go build ./cmd/agentintercom-conformance
+      - if: matrix.part == 'test'
+        run: go run ./cmd/agentintercom demo
+      - if: matrix.part == 'distribution'
+        uses: ./.github/actions/distribution
+
+  runtime-gate:
+    name: runtime (${{ matrix.os }})
+    needs: runtime-parts
+    if: always()
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Linux and Windows part must have passed
+        env:
+          RESULT: ${{ needs.runtime-parts.result }}
+        run: test "$RESULT" = success
+
+  # One job, not parts: GitHub is short of macOS runners for public repositories, and every extra
+  # job is another chance to wait minutes for one.
+  runtime-macos:
+    name: runtime (macos-latest)
+    timeout-minutes: 20
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-name: test
       - run: go test ./...
-      - if: matrix.os == 'ubuntu-latest'
-        run: go test -race -count=1 ./...
       - run: go vet ./...
       - run: go build ./cmd/agentintercom
       - run: go build ./cmd/agentintercom-conformance
       - run: go run ./cmd/agentintercom demo
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: sdk/typescript/package-lock.json
-      - run: npm ci --ignore-scripts
-        working-directory: sdk/typescript
-      - if: matrix.os == 'ubuntu-latest'
-        run: node --test scripts/managed-runtime-manifest.test.mjs
-      - run: npm run build:native
-        working-directory: sdk/typescript
-      - run: npm run pack:distribution
-        working-directory: sdk/typescript
-      - run: npm run test:distribution
-        working-directory: sdk/typescript
+      - uses: ./.github/actions/distribution
 
   npm-platforms:
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: ./.github/actions/setup-go
         with:
-          go-version: 1.27.x
-          cache: true
+          cache-name: cross
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -104,10 +149,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: ./.github/actions/setup-go
         with:
-          go-version: 1.27.x
-          cache: true
+          cache-name: test
+          save: 'false'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -144,10 +189,10 @@ jobs:
       OCTOBER_BUS_TEST_POSTGRES_URL: postgres://october_bus_test:isolated-ci-only@127.0.0.1:5432/october_bus_test?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: ./.github/actions/setup-go
         with:
-          go-version: 1.27.x
-          cache: true
+          cache-name: race
+          save: 'false'
       - name: PostgreSQL and hosted authorization regressions
         run: go test -race -count=1 ./bus ./cmd/agentintercom ./conformance -run 'Test(Postgres|Hosted)'
       - name: Verify shared identity lifecycle
