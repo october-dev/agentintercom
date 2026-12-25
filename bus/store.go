@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -55,6 +56,31 @@ type rowScanner interface {
 	Scan(...any) error
 }
 
+// sqliteConnector sets up every connection the pool opens. A cancelled query can
+// make database/sql replace the connection at any time, and SQLite keeps these
+// settings per connection, so running them once on the pool is not enough.
+type sqliteConnector struct{ driver.Connector }
+
+func (c sqliteConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := conn.(driver.ExecerContext).ExecContext(ctx, `PRAGMA busy_timeout=2500; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;`, nil); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+func openSQLite(source string) (*sql.DB, error) {
+	connector, err := sqlite.NewConnector(source)
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(sqliteConnector{connector}), nil
+}
+
 func OpenStore(source string) (*Store, error) {
 	var lock *os.File
 	if source != ":memory:" {
@@ -85,7 +111,7 @@ func OpenStore(source string) (*Store, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite", source)
+	db, err := openSQLite(source)
 	if err != nil {
 		if lock != nil {
 			lock.Close()
@@ -123,7 +149,8 @@ func (s *Store) Backend() StorageBackend { return s.db.backend }
 func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
 func (s *Store) initialize(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=2500;`); err != nil {
+	// WAL mode is stored in the database file, unlike the settings in sqliteConnector.
+	if _, err := s.db.ExecContext(ctx, `PRAGMA journal_mode=WAL`); err != nil {
 		return err
 	}
 	var version int
