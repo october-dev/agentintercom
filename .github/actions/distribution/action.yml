@@ -1,0 +1,26 @@
+name: Build and install the npm distribution
+description: Builds this platform's native package, packs it with the SDK, and installs the result.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: sdk/typescript/package-lock.json
+    - run: npm ci --ignore-scripts
+      shell: bash
+      working-directory: sdk/typescript
+    - if: runner.os == 'Linux'
+      run: node --test scripts/managed-runtime-manifest.test.mjs
+      shell: bash
+    - run: npm run build:native
+      shell: bash
+      working-directory: sdk/typescript
+    - run: npm run pack:distribution
+      shell: bash
+      working-directory: sdk/typescript
+    - run: npm run test:distribution
+      shell: bash
+      working-directory: sdk/typescript

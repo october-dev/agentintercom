@@ -1,0 +1,47 @@
+name: Set up Go with a shared build cache
+description: >-
+  Installs Go and restores the module and build cache. Only main saves it: a pull request's copy is
+  readable by that pull request alone, and those copies filled the 10 GB cache quota and evicted the
+  ones every branch reads. Each kind of build has its own cache: they compile different objects, and
+  jobs that shared one key kept only what the first job to finish had built.
+
+inputs:
+  cache-name:
+    description: Which build cache to use, for example test, race or cross
+    required: true
+  save:
+    description: Set to false in a job that reads a cache another job fills more completely
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - id: go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      with:
+        go-version: 1.27.x
+        cache: false
+    - id: paths
+      shell: bash
+      run: |
+        {
+          echo "build=$(go env GOCACHE)"
+          echo "modules=$(go env GOMODCACHE)"
+          echo "prefix=go-${{ inputs.cache-name }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-"
+        } >> "$GITHUB_OUTPUT"
+    - if: github.ref == 'refs/heads/main' && inputs.save == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.paths.outputs.build }}
+          ${{ steps.paths.outputs.modules }}
+        key: ${{ steps.paths.outputs.prefix }}${{ hashFiles('go.sum') }}
+        restore-keys: ${{ steps.paths.outputs.prefix }}
+    - if: github.ref != 'refs/heads/main' || inputs.save != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.paths.outputs.build }}
+          ${{ steps.paths.outputs.modules }}
+        key: ${{ steps.paths.outputs.prefix }}${{ hashFiles('go.sum') }}
+        restore-keys: ${{ steps.paths.outputs.prefix }}
