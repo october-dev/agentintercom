@@ -2,7 +2,7 @@
 
 Go module versions and checksums are recorded in `go.mod` and `go.sum`.
 The TypeScript SDK records exact installation resolution in its package lock.
-Workflow action revisions are pinned in the workflow files.
+GitHub Actions revisions are pinned in the workflows under `.github/workflows/` and the local composite actions under `.github/actions/`.
 
 Hosted CI uses the [official PostgreSQL container](https://hub.docker.com/_/postgres),
 major 17, pinned to manifest index

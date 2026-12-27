@@ -43,8 +43,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          packages="$(go list ./... | grep -v -E '/(cmd/agentintercom|bus)$')"
-          go test -race -count=1 ${packages}
+          first="$(go list -race ./cmd/agentintercom ./bus)"
+          rest="$(go list -race ./... | grep -Fvx -e "$first")"
+          mapfile -t packages <<< "$rest"
+          go test -race -count=1 "${packages[@]}"
       - if: matrix.part == 'test'
         run: go test ./...
       - if: matrix.part == 'test'
@@ -224,7 +226,14 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-name: test
+          save: 'false'
       - uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1
         with:
+          repo-checkout: false
+          cache: false
           go-version-input: 1.27.x
           go-package: ./...
