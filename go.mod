@@ -6,7 +6,7 @@ toolchain go1.27.0
 
 require (
 	github.com/a2aproject/a2a-go/v2 v2.9.0
-	github.com/go-oauth2/oauth2/v4 v4.6.0
+	github.com/go-oauth2/oauth2/v4 v4.6.1
 	github.com/google/jsonschema-go v0.4.3
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
